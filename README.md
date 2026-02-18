@@ -120,5 +120,222 @@ MIT License — feel free to use, modify, and share for learning purposes.
 Happy Kubernetes learning!
 Built for self-paced education on modern Apple Silicon hardware.
 text    
+# k3s Kubernetes Learning Labs
 
-  
+**Practical Kubernetes hands-on labs – from macOS quick-start to bare-metal edge & server deployments**
+
+[![macOS Apple Silicon](https://img.shields.io/badge/macOS-M1%2FM2%2FM3%2FM4-blue?logo=apple)](https://support.apple.com/en-us/HT211814)
+[![Kubernetes](https://img.shields.io/badge/Kubernetes-1.29+-lightgrey?logo=kubernetes)](https://kubernetes.io/)
+[![k3s](https://img.shields.io/badge/k3s-lightweight-orange)](https://k3s.io/)
+[![Docker Desktop](https://img.shields.io/badge/Docker-Desktop-blue?logo=docker)](https://www.docker.com/products/docker-desktop/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Stars](https://img.shields.io/github/stars/keepdevops/k3s-Kubernetes?style=social)](https://github.com/keepdevops/k3s-Kubernetes)
+
+This repository contains beginner-to-intermediate Kubernetes labs that teach core concepts using lightweight clusters.
+
+**Primary focus areas:**
+- ReplicaSet self-healing & desired-state reconciliation
+- Deployment rolling updates + Horizontal Pod Autoscaler (HPA) driven by real CPU load
+- Local private registry workflow (`127.0.0.1:5000`)
+- Stress-based autoscaling demonstration with `stress-ng`
+
+The labs are designed to run first and foremost on **Docker Desktop Kubernetes** (Apple Silicon Macs), but the YAML manifests and concepts are portable to **bare-metal k3s** installations — including resource-constrained **NVIDIA Jetson Nano** (ARM64, Ubuntu 18.04 LTS) and **AMD x86 servers** (Ubuntu 22.04 LTS) with NFS-backed storage.
+
+### Why these labs exist
+
+- Bridge the gap between convenient local development (macOS) and realistic edge/server environments
+- Show **real load-based autoscaling** (not just manual `kubectl scale`)
+- Teach private registry usage in a local-first way
+- Provide executable, repeatable scripts so learners can focus on understanding Kubernetes rather than fighting setup
+- Complement the Kubernetes video walkthroughs and portfolio at https://www.keepdevops.com/
+
+## Table of Contents
+
+1. [Prerequisites & Tested Environments](#-prerequisites--tested-environments)
+2. [Quick Start – macOS / Docker Desktop](#-quick-start--macos--docker-desktop)
+3. [Lesson 1 – ReplicaSet Self-Healing](#lesson-1--replicaset-self-healing)
+4. [Lesson 2 – Deployment + HPA Autoscaling](#lesson-2--deployment--hpa-autoscaling)
+5. [Bare-Metal k3s Deployment (Jetson Nano & AMD)](#bare-metal-k3s-deployment-jetson-nano--amd)
+6. [NFS Persistent Storage Integration](#nfs-persistent-storage-integration)
+7. [Useful kubectl Commands Cheat Sheet](#-useful-kubectl-commands-cheat-sheet)
+8. [Troubleshooting Guide](#-troubleshooting-guide)
+9. [Related Resources & Videos](#-related-resources--videos)
+10. [Roadmap & Contributing](#roadmap--contributing)
+11. [License](#license)
+
+## Prerequisites & Tested Environments
+
+### macOS Apple Silicon (Recommended for Beginners)
+
+- macOS Sonoma / Ventura / Sequoia (or later)
+- **Docker Desktop** (latest stable – Apple Silicon native)
+  - Kubernetes enabled (Settings → Kubernetes → Enable Kubernetes)
+  - Recommended resources: 6–8 CPU, 12–16 GB RAM, 64+ GB disk
+- `kubectl` (auto-installed by Docker Desktop)
+- `chmod ugo+x *.bash` on all scripts
+
+### Bare-Metal Environments (Historical / Advanced Usage)
+
+| Platform             | OS                  | Architecture | k3s Install | Storage     | Notes / Constraints                              |
+|----------------------|---------------------|--------------|-------------|-------------|--------------------------------------------------|
+| NVIDIA Jetson Nano   | Ubuntu 18.04 LTS    | ARM64        | single-node | NFS common  | EOL OS – JetPack 4.6 era, limited RAM/CPU       |
+| AMD x86 server/box   | Ubuntu 22.04 LTS    | x86_64       | single/multi| NFS common  | Modern LTS, good for server-class testing        |
+
+## Quick Start – macOS / Docker Desktop
+
+1. Clone the repository
+
+```bash
+git clone https://github.com/keepdevops/k3s-Kubernetes.git
+cd k3s-Kubernetes
+ chmod ugo+x ./*.bash
+chmod ugo+x ./_*.bash
+cd _build_container/
+./Docker.build.first.bash
+Answer yes when asked to create a registry
+Image will be built, tagged 127.0.0.1:5000/python3:latest, pushed, and verified
+
+
+Return to root and run lessons
+
+Bashcd ..
+Lesson 1 – ReplicaSet Self-Healing
+Script: ./_lesson-1-replica-set.bash
+What it demonstrates
+
+ReplicaSet maintains exactly 5 pods
+Pod deletion → immediate replacement (reconciliation loop)
+Manual label change on a pod → no automatic action (shows selector immutability)
+
+Watch live
+Bashkubectl get pods -w
+kubectl get replicaset -w
+Try yourself
+Bashkubectl delete pod <pod-name>       # should be recreated
+kubectl label pod <pod-name> test=changed   # no change
+Lesson 2 – Deployment + HPA Autoscaling
+Script: ./_lesson-2-deployment-autoscale.bash
+What it demonstrates
+
+Deployment creates ReplicaSet + pods (initial 2–3 replicas)
+HPA targets ~50–60% CPU utilization (min 2, max 10 pods)
+stress-ng workload spikes CPU → automatic scale-up
+Workload ends → scale-down after stabilization period
+
+Monitor in real time
+Bashkubectl get hpa -w
+kubectl get pods -w
+kubectl top pods
+kubectl describe hpa <hpa-name>
+Important YAML requirements
+
+Pods must have resources.requests.cpu set (HPA ignores usage without requests)
+Metrics Server must be running (included in Docker Desktop Kubernetes)
+
+Bare-Metal k3s Deployment (Jetson Nano & AMD)
+1. Install k3s (single-node example)
+Bash# Run as root or with sudo
+curl -sfL https://get.k3s.io | sh -
+Multi-node: use the node-token from /var/lib/rancher/k3s/server/node-token
+2. Configure insecure local registry (if reusing 127.0.0.1:5000 style)
+Edit /var/lib/rancher/k3s/agent/etc/containerd/config.toml.tmpl or use --docker flag during install:
+toml[plugins."io.containerd.grpc.v1.cri".registry.configs."127.0.0.1:5000".tls]
+  insecure_skip_verify = true
+Then restart: systemctl restart k3s
+3. Resource tuning
+
+Jetson Nano: reduce minReplicas=1, maxReplicas=4–5, lower stress-ng workers
+AMD: can use higher values (8–12 maxReplicas)
+
+NFS Persistent Storage Integration
+Many bare-metal labs (especially Jetson clusters) used NFS for shared RWX volumes.
+Example NFS server setup (on separate Ubuntu machine)
+Bashsudo apt install nfs-kernel-server
+sudo mkdir -p /srv/nfs/k8s
+sudo chown nobody:nogroup /srv/nfs/k8s
+echo "/srv/nfs/k8s *(rw,sync,no_subtree_check,no_root_squash)" | sudo tee -a /etc/exports
+sudo exportfs -a
+sudo systemctl restart nfs-kernel-server
+PVC example (add to future lessons)
+YAMLapiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: nfs-pv
+spec:
+  capacity:
+    storage: 10Gi
+  accessModes:
+    - ReadWriteMany
+  nfs:
+    server: <nfs-server-ip>
+    path: /srv/nfs/k8s
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nfs-pvc
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 5Gi
+Useful kubectl Commands Cheat Sheet
+Bash# Status
+kubectl get nodes
+kubectl get all -A
+kubectl get hpa,deploy,rs,pods
+
+# Debug
+kubectl logs <pod>
+kubectl describe pod <pod>
+kubectl top pod
+
+# Manual control
+kubectl scale deployment <name> --replicas=5
+kubectl rollout undo deployment/<name>
+
+# Cleanup
+kubectl delete -f <file.yaml>
+Troubleshooting Guid
+
+SymptomLikely CauseFixImagePullBackOffRegistry not reachable / insecure config missingRestart registry container; add insecure skip in containerd configHPA not scalingNo CPU requests; Metrics Server downAdd resources.requests.cpu; check kubectl get deploy -n kube-system metrics-serverPods OOMKilled / thermal throttlingstress-ng too aggressive on low-power hardwareReduce --cpu workers in stress command; lower maxReplicasNFS mount failsFirewall, exports misconfiguredufw allow from <subnet> to any port 2049; verify showmount -ekubectl context wrongMultiple clusters configuredkubectl config use-context docker-desktop or k3s context
+Related Resources & Videos
+
+Portfolio & Kubernetes walkthrough videos: https://www.keepdevops.com/
+YouTube channel (Kubernetes demos): search for videos linked from keepdevops.com
+k3s official docs: https://docs.k3s.io/
+Docker Desktop Kubernetes: https://docs.docker.com/desktop/kubernetes/
+
+Roadmap & Contributing
+Planned / welcome additions:
+
+Lesson 3: Persistent Volumes with NFS / local-path-provisioner
+Lesson 4: Ingress (Traefik or NGINX)
+Lesson 5: Multi-node k3s cluster + NFS
+GPU scheduling on Jetson Nano
+GitHub Actions for YAML linting & dry-run validation
+Animated GIFs / screenshots of scaling in action
+
+How to contribute
+
+Fork the repo
+Create feature branch (git checkout -b feature/lesson-3-pv)
+Commit changes
+Open Pull Request
+
+License
+MIT License — free to use, modify, and share for learning and teaching purposes.
+
+From macOS prototyping to Jetson edge and AMD servers — Kubernetes fundamentals work everywhere.
+Happy learning & scaling!
+text### Summary of major expansions
+
+- Detailed table of contents
+- Bare-metal section with install snippets
+- NFS example (PV/PVC)
+- Expanded troubleshooting table
+- Related resources section linking back to your portfolio & videos
+- Roadmap to encourage contributions
+- Cheat sheet & monitoring commands
+- Link the README directly from keepdevops.com  
