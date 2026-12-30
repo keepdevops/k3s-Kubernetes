@@ -1,341 +1,175 @@
+# k3s-Kubernetes
 
-# k3s Kubernetes Learning Labs
+Hands-on Kubernetes lab scripts and manifests for ReplicaSet behavior and Deployment CPU autoscaling (HPA), plus a local Ubuntu lab image with `stress-ng` and small Python/ZeroMQ helpers.
 
-**Hands-on Kubernetes tutorials using k3s on Docker Desktop (Mac M3 Apple Silicon)**  
-ReplicaSet durability • Deployment autoscaling • Local private registry • Stress testing
+**Part of [Cofiswarm](https://keepdevops.github.io/cofiswarm-desktop/)** · Author: Bret Kuhne, Coficube LLC
 
-[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon-blue?logo=apple)](https://support.apple.com/en-us/HT211814)
-[![Docker Desktop](https://img.shields.io/badge/Docker-Desktop-blue?logo=docker)](https://www.docker.com/products/docker-desktop/)
-[![k3s](https://img.shields.io/badge/Kubernetes-k3s-lightgrey?logo=kubernetes)](https://k3s.io/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+## What it does
 
-This repository provides beginner-to-intermediate Kubernetes hands-on labs using a **lightweight k3s cluster** running inside **Docker Desktop** on Apple Silicon Macs (M1/M2/M3/M4).  
+This repository is a set of **bash-driven Kubernetes demos**, not a Go service or library.
 
-The labs focus on core concepts:
-- **ReplicaSet** → Desired state reconciliation and self-healing
-- **Deployment** → Rolling updates + Horizontal Pod Autoscaler (HPA) triggered by CPU/memory stress
+| Area | Contents |
+|------|----------|
+| Lab image | `_build_container/` — `Dockerfile` (Ubuntu + `stress-ng`, `cloc`, Python 3, `python3-zmq`, networking tools) and helper scripts (`*.py`, `*.dogk`) |
+| Build helper | `Docker.build.first.bash` (repo root) and `_build_container/Docker.build.first.bash` — optionally start a local Docker registry on port 5000, build/tag/push `127.0.0.1:5000/python3` |
+| Lesson 1 | `run_replicaset_autoscale/` — apply front-tier pods + a 5-replica ReplicaSet (`frontend.yaml`), then back-tier pods; metrics watch loop |
+| Lesson 2 | `run_deployment_autoscale/` — apply metrics-server manifests, Deployment `shiba` (`deploy1.yaml`), HPA `general-hpa` (autoscaling/v2), run `stress-ng` in pods |
 
-All exercises use a simple Python-based container image built locally and pushed to a private registry at `127.0.0.1:5000`.
+Lesson orchestrators (`_lesson-*.bash`) drive step scripts by opening **`xterm`** windows. Step scripts (`s*.bash`) call `kubectl apply` / `kubectl get` / `kubectl exec`; wrappers (`r*.bash`) only launch those steps in xterm.
 
-## ✨ Why this repo?
+There is a second copy of the lab image sources under `run_deployment_autoscale/_build_container/` (same files as `_build_container/` except it has no `Docker.build.first.bash`).
 
-- Works natively on **Mac M3/M-series** (no Multipass / VMs required when using Docker Desktop Kubernetes)
-- Uses **k3s** (lightweight certified Kubernetes distribution) instead of full kubeadm/minikube
-- Demonstrates real-world autoscaling with **stress-ng** load generation
-- Includes bash automation for building, registry setup, and deployment
-- Great for self-study, interview prep, or teaching Kubernetes fundamentals
+## How it fits in Cofiswarm
 
-## 📋 Prerequisites & Initial Conditions (Tested February 2026)
+[Cofiswarm](https://keepdevops.github.io/cofiswarm-desktop/) is a larger project whose Go repositories are self-supporting modules of a larger Go application. **This repo is not a Go module.** It is a standalone Kubernetes learning / demo tree (YAML + bash + a Docker image) kept alongside that work.
 
-These steps have been verified on macOS with Apple Silicon (M3):
+## Requirements
 
-1. **Docker Desktop for Mac (Apple Silicon)** installed and running
-   - Download: https://www.docker.com/products/docker-desktop/
-   - Enable **Kubernetes** in Docker Desktop → Settings → Kubernetes → Enable Kubernetes
-   - Ensure the cluster is active (green checkmark in Docker Desktop)
+- Docker (daemon running)
+- `kubectl` pointed at a working cluster
+- `wget` and `curl` (used by the build script)
+- `xterm` (required by `_lesson-*.bash` and all `r*.bash` wrappers)
+- A cluster that can pull images tagged `localhost:5000/python3` and/or `127.0.0.1:5000/python3:latest` (local registry or equivalent)
+- For Lesson 2 HPA: a working metrics pipeline (`kubectl top`); Lesson 2 applies `metrics-server-components.yaml` (includes `--kubelet-insecure-tls`)
 
-2. **wget** and **curl** installed (usually pre-installed on macOS; if not → `brew install wget curl`)
+Verified in this rewrite environment: Docker Engine + `kubectl` client on Linux. A nested k3s/k3d cluster could not be kept healthy here (CNI/vxlan limitations), so live `kubectl apply` against a real API server was not completed.
 
-3. All `.bash` scripts must be executable:
-   ```bash
-   chmod ugo+x ./*.bash
-   chmod ugo+x ./_*.bash
-   Sufficient resources allocated to Docker Desktop:
-Recommended: ≥ 6–8 CPU cores, ≥ 12 GB RAM, ≥ 64 GB disk
+## Install / build
 
-
-🚀 Quick Start – Step-by-Step Lab Instructions
-Step 1: Clone the Repository
-Bashgit clone https://github.com/YOUR_USERNAME/YOUR_REPO_NAME.git
-cd YOUR_REPO_NAME
-Note: The original instructions referenced https://github.com/keepdevops/=repositories — this appears to be a typo or placeholder. Use your actual repo URL.
-Step 2: Build the Container Image & Local Registry
-Navigate to the build directory:
-Bashcd _build_container/
-ls -la
-Run the initial build script:
-Bash./Docker.build.first.bash
-
-When prompted "Do you want to create a registry? (yes/no)" → type yes
-The script will:
-Build a Python 3 image
-Tag it as 127.0.0.1:5000/python3:latest
-Start a local Docker registry (if chosen)
-Push the image to the local registry
-Verify the image exists (docker image ls | grep 5000)
-
-
-Step 3: Choose and Run a Lesson
-Lesson 1 – ReplicaSet Self-Healing & Label Update
-Demonstrates how a ReplicaSet maintains the desired number of pods (5) even after manual label changes or pod deletions.
-Bashcd ..                  # back to root
-./_lesson-1-replica-set.bash
-What you'll observe:
-
-5 pods start
-Try kubectl delete pod <pod-name> -n default → ReplicaSet immediately recreates it
-Try updating a pod label → ReplicaSet does not manage label selectors (only count)
-
-Lesson 2 – Deployment + Horizontal Pod Autoscaler (HPA) with Stress
-Shows rolling updates + automatic scaling based on CPU load using stress-ng.
-Bash./_lesson-2-deployment-autoscale.bash
-What happens:
-
-Deploys initial pods (usually 2–3 replicas)
-HPA watches CPU utilization (target ~50–60%)
-Script runs stress-ng inside pods → CPU spikes
-HPA scales pods up (e.g., to 8–10)
-After stress ends → scales back down
-
-Watch scaling in real time:
-Bashkubectl get hpa -w
-kubectl get pods -w
-🛠️ Useful Commands During Labs
-Bash# Check cluster status
-kubectl get nodes
-kubectl get all
-
-# View logs of a pod
-kubectl logs <pod-name>
-
-# Describe autoscaler behavior
-kubectl describe hpa <hpa-name>
-
-# Force scale manually (for comparison)
-kubectl scale deployment <deployment-name> --replicas=7
-⚠️ Troubleshooting
-
-IssueLikely Cause / FixDocker.build.first.bash failsDocker Desktop not running • Not enough disk space • Registry port 5000 conflictkubectl commands not workingDocker Kubernetes not enabled • Run kubectl config use-context docker-desktopImage pull errors from 127.0.0.1:5000Local registry not running • Add --insecure-registry=127.0.0.1:5000 to k3s flags (advanced)Pods stuck in ImagePullBackOffImage not pushed correctly → re-run ./Docker.build.first.bashHPA not scalingMetrics server missing (k3s has it) • CPU requests not set in deployment YAMLHigh CPU on MacLower Docker Desktop resource allocation or reduce stress-ng workers
-🤝 Contributing
-Want to add more lessons (DaemonSet, StatefulSet, Ingress, Helm, etc.)?
-
-Fork & branch (git checkout -b feature/lesson-3-statefulset)
-Add new manifest + bash script
-Update README with instructions
-Open PR
-
-📄 License
-MIT License — feel free to use, modify, and share for learning purposes.
-
-Happy Kubernetes learning!
-Built for self-paced education on modern Apple Silicon hardware.
-text    
-# k3s Kubernetes Learning Labs
-
-**Practical Kubernetes hands-on labs – from macOS quick-start to bare-metal edge & server deployments**
-
-[![macOS Apple Silicon](https://img.shields.io/badge/macOS-M1%2FM2%2FM3%2FM4-blue?logo=apple)](https://support.apple.com/en-us/HT211814)
-[![Kubernetes](https://img.shields.io/badge/Kubernetes-1.29+-lightgrey?logo=kubernetes)](https://kubernetes.io/)
-[![k3s](https://img.shields.io/badge/k3s-lightweight-orange)](https://k3s.io/)
-[![Docker Desktop](https://img.shields.io/badge/Docker-Desktop-blue?logo=docker)](https://www.docker.com/products/docker-desktop/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Stars](https://img.shields.io/github/stars/keepdevops/k3s-Kubernetes?style=social)](https://github.com/keepdevops/k3s-Kubernetes)
-
-This repository contains beginner-to-intermediate Kubernetes labs that teach core concepts using lightweight clusters.
-
-**Primary focus areas:**
-- ReplicaSet self-healing & desired-state reconciliation
-- Deployment rolling updates + Horizontal Pod Autoscaler (HPA) driven by real CPU load
-- Local private registry workflow (`127.0.0.1:5000`)
-- Stress-based autoscaling demonstration with `stress-ng`
-
-The labs are designed to run first and foremost on **Docker Desktop Kubernetes** (Apple Silicon Macs), but the YAML manifests and concepts are portable to **bare-metal k3s** installations — including resource-constrained **NVIDIA Jetson Nano** (ARM64, Ubuntu 18.04 LTS) and **AMD x86 servers** (Ubuntu 22.04 LTS) with NFS-backed storage.
-
-### Why these labs exist
-
-- Bridge the gap between convenient local development (macOS) and realistic edge/server environments
-- Show **real load-based autoscaling** (not just manual `kubectl scale`)
-- Teach private registry usage in a local-first way
-- Provide executable, repeatable scripts so learners can focus on understanding Kubernetes rather than fighting setup
-- Complement the Kubernetes video walkthroughs and portfolio at https://www.keepdevops.com/
-
-## Table of Contents
-
-1. [Prerequisites & Tested Environments](#-prerequisites--tested-environments)
-2. [Quick Start – macOS / Docker Desktop](#-quick-start--macos--docker-desktop)
-3. [Lesson 1 – ReplicaSet Self-Healing](#lesson-1--replicaset-self-healing)
-4. [Lesson 2 – Deployment + HPA Autoscaling](#lesson-2--deployment--hpa-autoscaling)
-5. [Bare-Metal k3s Deployment (Jetson Nano & AMD)](#bare-metal-k3s-deployment-jetson-nano--amd)
-6. [NFS Persistent Storage Integration](#nfs-persistent-storage-integration)
-7. [Useful kubectl Commands Cheat Sheet](#-useful-kubectl-commands-cheat-sheet)
-8. [Troubleshooting Guide](#-troubleshooting-guide)
-9. [Related Resources & Videos](#-related-resources--videos)
-10. [Roadmap & Contributing](#roadmap--contributing)
-11. [License](#license)
-
-## Prerequisites & Tested Environments
-
-### macOS Apple Silicon (Recommended for Beginners)
-
-- macOS Sonoma / Ventura / Sequoia (or later)
-- **Docker Desktop** (latest stable – Apple Silicon native)
-  - Kubernetes enabled (Settings → Kubernetes → Enable Kubernetes)
-  - Recommended resources: 6–8 CPU, 12–16 GB RAM, 64+ GB disk
-- `kubectl` (auto-installed by Docker Desktop)
-- `chmod ugo+x *.bash` on all scripts
-
-### Bare-Metal Environments (Historical / Advanced Usage)
-
-| Platform             | OS                  | Architecture | k3s Install | Storage     | Notes / Constraints                              |
-|----------------------|---------------------|--------------|-------------|-------------|--------------------------------------------------|
-| NVIDIA Jetson Nano   | Ubuntu 18.04 LTS    | ARM64        | single-node | NFS common  | EOL OS – JetPack 4.6 era, limited RAM/CPU       |
-| AMD x86 server/box   | Ubuntu 22.04 LTS    | x86_64       | single/multi| NFS common  | Modern LTS, good for server-class testing        |
-
-## Quick Start – macOS / Docker Desktop
-
-1. Clone the repository
+Clone and enter the repo:
 
 ```bash
 git clone https://github.com/keepdevops/k3s-Kubernetes.git
 cd k3s-Kubernetes
- chmod ugo+x ./*.bash
-chmod ugo+x ./_*.bash
-cd _build_container/
-./Docker.build.first.bash
-Answer yes when asked to create a registry
-Image will be built, tagged 127.0.0.1:5000/python3:latest, pushed, and verified
+```
 
+Build the lab image from the directory that contains the `Dockerfile`:
 
-Return to root and run lessons
+```bash
+cd _build_container
+printf 'yes\n' | ./Docker.build.first.bash
+```
 
-Bashcd ..
-Lesson 1 – ReplicaSet Self-Healing
-Script: ./_lesson-1-replica-set.bash
-What it demonstrates
+**Current result (verified):** the script starts `registry:2` on port 5000 when you answer `yes`, then `docker build` **fails** on:
 
-ReplicaSet maintains exactly 5 pods
-Pod deletion → immediate replacement (reconciliation loop)
-Manual label change on a pod → no automatic action (shows selector immutability)
+```dockerfile
+COPY *.dogk *.py *.log .
+```
 
-Watch live
-Bashkubectl get pods -w
-kubectl get replicaset -w
-Try yourself
-Bashkubectl delete pod <pod-name>       # should be recreated
-kubectl label pod <pod-name> test=changed   # no change
-Lesson 2 – Deployment + HPA Autoscaling
-Script: ./_lesson-2-deployment-autoscale.bash
-What it demonstrates
+Reasons observed:
 
-Deployment creates ReplicaSet + pods (initial 2–3 replicas)
-HPA targets ~50–60% CPU utilization (min 2, max 10 pods)
-stress-ng workload spikes CPU → automatic scale-up
-Workload ends → scale-down after stabilization period
+1. With multiple source globs, the legacy Docker builder requires a directory destination ending in `/` (e.g. `./`).
+2. There are **no** `*.log` files in `_build_container/`, so that glob does not match anything useful in-tree.
 
-Monitor in real time
-Bashkubectl get hpa -w
-kubectl get pods -w
+Because the image never builds, later `docker tag` / `docker push` / `docker pull` / `docker run` steps in the same script also fail (or no-op on a missing tag). The script still prints `DONE` (it does not `set -e`).
+
+Notes:
+
+- Running `./Docker.build.first.bash` from the **repo root** fails earlier: there is no `Dockerfile` in that directory (`unable to prepare context ... lstat .../Dockerfile`).
+- The root copy of the build script tags `localhost:5000/phyon3:latest` (typo). The copy under `_build_container/` tags `localhost:5000/python3:latest`.
+
+Manifest YAML in this tree parses cleanly (checked with Python `yaml.safe_load_all`). All `*.bash` scripts pass `bash -n`.
+
+## Usage
+
+### Lesson orchestrators (need `xterm` + cluster + built image)
+
+```bash
+cd run_replicaset_autoscale
+./_lesson-1-replica-set.bash
+
+cd ../run_deployment_autoscale
+./_lesson-2-deployment-autoscale.bash
+```
+
+Verified without `xterm`: wrappers fail immediately with `xterm: command not found`.
+
+### Lesson 1 steps (what the scripts actually apply)
+
+From `run_replicaset_autoscale/`, with `$HERE` = that directory:
+
+```bash
+# s3-start-replicaset.bash
+kubectl apply -f "$HERE/pods-rs.yaml"      # pods pod1/pod2, label tier=front-1, sleep 120
+kubectl apply -f "$HERE/frontend.yaml"     # ReplicaSet frontend, replicas: 5, image localhost:5000/python3
+
+# s6-pods-tier-back.bash
+kubectl apply -f "$HERE/pods-ns.yaml"      # pods with tier=back-1
+
+# cleanup (s10-cleanup.bash)
+kubectl delete -f "$HERE/frontend.yaml"
+kubectl delete -f "$HERE/hpa-v2.yaml"              # file is missing in the repo
+kubectl delete -f "$HERE/controllers-hpa-rs.yaml"  # present, but never applied by the lesson start path
+kubectl delete -f "$HERE/pods-ns.yaml"
+kubectl delete -f "$HERE/pods-rs.yaml"
+```
+
+`controllers-hpa-rs.yaml` defines an autoscaling/v1 HPA targeting ReplicaSet `frontend` (min 3 / max 10 / 50% CPU) but Lesson 1 never applies it.
+
+### Lesson 2 steps (what the scripts actually apply)
+
+From `run_deployment_autoscale/`:
+
+```bash
+# s1-initial-conditions.bash (uses relative ./ path, not $1)
+kubectl apply -f ./metrics-server-components.yaml
+
+# s3-start-deployment.bash
+kubectl apply -f "$HERE/deploy1.yaml"
+# Deployment shiba, 3 replicas, image 127.0.0.1:5000/python3:latest
+# CPU request 20m / limit 25m, command /DEVOPS/talk.dogk
+
+# s4-hpa-v2.bash
+kubectl apply -f "$HERE/general-hpa.yaml"
+# HPA general-hpa → Deployment/shiba, min 1 / max 30, avg CPU 50%
+
+# s7-pod-stress.bash
+kubectl exec <pod> -- sh -c "stress-ng --cpu 8 --timeout 30"
+```
+
+Verified without a live API server: the step scripts start and call `kubectl`, which fails with connection refused to the configured cluster.
+
+### Useful inspection commands (once a cluster is up)
+
+These are the same checks the metrics / status loops use:
+
+```bash
+kubectl get rs,pods --show-labels
+kubectl get deploy,hpa
 kubectl top pods
-kubectl describe hpa <hpa-name>
-Important YAML requirements
+kubectl describe hpa general-hpa
+```
 
-Pods must have resources.requests.cpu set (HPA ignores usage without requests)
-Metrics Server must be running (included in Docker Desktop Kubernetes)
+## Configuration
 
-Bare-Metal k3s Deployment (Jetson Nano & AMD)
-1. Install k3s (single-node example)
-Bash# Run as root or with sudo
-curl -sfL https://get.k3s.io | sh -
-Multi-node: use the node-token from /var/lib/rancher/k3s/server/node-token
-2. Configure insecure local registry (if reusing 127.0.0.1:5000 style)
-Edit /var/lib/rancher/k3s/agent/etc/containerd/config.toml.tmpl or use --docker flag during install:
-toml[plugins."io.containerd.grpc.v1.cri".registry.configs."127.0.0.1:5000".tls]
-  insecure_skip_verify = true
-Then restart: systemctl restart k3s
-3. Resource tuning
+There is no separate config file. Behavior is fixed in manifests and scripts:
 
-Jetson Nano: reduce minReplicas=1, maxReplicas=4–5, lower stress-ng workers
-AMD: can use higher values (8–12 maxReplicas)
+| Item | Where | Value |
+|------|--------|--------|
+| Registry host | build scripts | `127.0.0.1:5000` (also tags under `localhost:5000/...`) |
+| Primary image | manifests / build | `python3` (also retagged as `ubuntu`, `php-redis` — same image) |
+| ReplicaSet size | `frontend.yaml` | `replicas: 5`, selector `tier: front-1` |
+| Deployment | `deploy1.yaml` | name `shiba`, label `app: akita`, 3 replicas, port 5555 |
+| HPA (lesson 2) | `general-hpa.yaml` | min 1, max 30, CPU 50%, aggressive scale policies |
+| Stress load | `s7-pod-stress.bash` | `stress-ng --cpu 8 --timeout 30` per Running pod |
+| Metrics server | `metrics-server-components.yaml` | includes `--kubelet-insecure-tls` |
 
-NFS Persistent Storage Integration
-Many bare-metal labs (especially Jetson clusters) used NFS for shared RWX volumes.
-Example NFS server setup (on separate Ubuntu machine)
-Bashsudo apt install nfs-kernel-server
-sudo mkdir -p /srv/nfs/k8s
-sudo chown nobody:nogroup /srv/nfs/k8s
-echo "/srv/nfs/k8s *(rw,sync,no_subtree_check,no_root_squash)" | sudo tee -a /etc/exports
-sudo exportfs -a
-sudo systemctl restart nfs-kernel-server
-PVC example (add to future lessons)
-YAMLapiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: nfs-pv
-spec:
-  capacity:
-    storage: 10Gi
-  accessModes:
-    - ReadWriteMany
-  nfs:
-    server: <nfs-server-ip>
-    path: /srv/nfs/k8s
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: nfs-pvc
-spec:
-  accessModes:
-    - ReadWriteMany
-  resources:
-    requests:
-      storage: 5Gi
-Useful kubectl Commands Cheat Sheet
-Bash# Status
-kubectl get nodes
-kubectl get all -A
-kubectl get hpa,deploy,rs,pods
+## Status / limitations
 
-# Debug
-kubectl logs <pod>
-kubectl describe pod <pod>
-kubectl top pod
+Honest status as of this README rewrite:
 
-# Manual control
-kubectl scale deployment <name> --replicas=5
-kubectl rollout undo deployment/<name>
+- **Image build is broken as checked in** (`COPY *.dogk *.py *.log .` in `_build_container/Dockerfile`).
+- **Lesson runners require `xterm`**; they are not headless CI-friendly.
+- Many `s*.bash` scripts enter infinite refresh loops (`while :`) intended for xterm `-hold` windows.
+- Lesson 1 cleanup references **`hpa-v2.yaml`, which does not exist**.
+- **`controllers-hpa-rs.yaml` is unused** by the lesson start path.
+- Deployment command `/DEVOPS/talk.dogk` is a ZeroMQ **REQ client** connecting to `tcp://127.0.0.1:5555` inside the pod; nothing in `deploy1.yaml` starts a matching REP server, so the process does not provide CPU load by itself — Lesson 2 relies on `stress-ng` via `kubectl exec` for load.
+- Root vs `_build_container` build scripts differ (prompt text, `phyon3` typo).
+- Duplicate lab sources under `run_deployment_autoscale/_build_container/`.
+- Older README material about NFS PVs, Jetson Nano install flows, and MIT licensing is **not backed by files in this repo**.
 
-# Cleanup
-kubectl delete -f <file.yaml>
-Troubleshooting Guid
+## License
 
-SymptomLikely CauseFixImagePullBackOffRegistry not reachable / insecure config missingRestart registry container; add insecure skip in containerd configHPA not scalingNo CPU requests; Metrics Server downAdd resources.requests.cpu; check kubectl get deploy -n kube-system metrics-serverPods OOMKilled / thermal throttlingstress-ng too aggressive on low-power hardwareReduce --cpu workers in stress command; lower maxReplicasNFS mount failsFirewall, exports misconfiguredufw allow from <subnet> to any port 2049; verify showmount -ekubectl context wrongMultiple clusters configuredkubectl config use-context docker-desktop or k3s context
-Related Resources & Videos
+Apache License 2.0. See [`LICENSE`](./LICENSE).
 
-Portfolio & Kubernetes walkthrough videos: https://www.keepdevops.com/
-YouTube channel (Kubernetes demos): search for videos linked from keepdevops.com
-k3s official docs: https://docs.k3s.io/
-Docker Desktop Kubernetes: https://docs.docker.com/desktop/kubernetes/
-
-Roadmap & Contributing
-Planned / welcome additions:
-
-Lesson 3: Persistent Volumes with NFS / local-path-provisioner
-Lesson 4: Ingress (Traefik or NGINX)
-Lesson 5: Multi-node k3s cluster + NFS
-GPU scheduling on Jetson Nano
-GitHub Actions for YAML linting & dry-run validation
-Animated GIFs / screenshots of scaling in action
-
-How to contribute
-
-Fork the repo
-Create feature branch (git checkout -b feature/lesson-3-pv)
-Commit changes
-Open Pull Request
-
-License
-MIT License — free to use, modify, and share for learning and teaching purposes.
-
-From macOS prototyping to Jetson edge and AMD servers — Kubernetes fundamentals work everywhere.
-Happy learning & scaling!
-text### Summary of major expansions
-
-- Detailed table of contents
-- Bare-metal section with install snippets
-- NFS example (PV/PVC)
-- Expanded troubleshooting table
-- Related resources section linking back to your portfolio & videos
-- Roadmap to encourage contributions
-- Cheat sheet & monitoring commands
-- Link the README directly from keepdevops.com  
+Copyright 2026 Bret Kuhne, Coficube LLC
